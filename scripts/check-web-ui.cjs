@@ -14,7 +14,8 @@ const requiredIds = [
   'voiceCloneGroup', 'voiceSampleInfo', 'directorTemplateBtn', 'testText', 'btnTest',
   'legadoRule', 'logContainer', 'statusBadge', 'serviceStatus', 'btnStart', 'btnStop',
   'btnRestart', 'serverUrl', 'audioPlayer', 'audioPlayerContainer', 'eyeIcon',
-  'einkToggle', 'refreshLogsBtn'
+  'einkToggle', 'refreshLogsBtn', 'confirmModal', 'confirmTitle', 'confirmMessage',
+  'confirmCancelBtn', 'confirmOkBtn'
 ];
 
 const htmlIds = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
@@ -65,8 +66,6 @@ const activeTimers = new Map();
 let logsValue = '[]';
 let getLogsCalls = 0;
 let serviceRunning = false;
-let confirmAnswer = true;
-const confirmMessages = [];
 
 const listeners = {};
 const calls = [];
@@ -123,7 +122,6 @@ const Android = {
 
 const ctx = {
   document, Android, console, navigator: {}, localStorage,
-  confirm: (message) => { confirmMessages.push(message); return confirmAnswer; },
   setInterval: (fn, ms) => { const id = nextTimerId++; activeTimers.set(id, ms); return id; },
   clearInterval: (id) => { activeTimers.delete(id); },
   setTimeout: () => 1, clearTimeout: () => {},
@@ -198,16 +196,20 @@ assert.strictEqual(sent.mimoApiKey, 'sk-test-unsaved');
 assert.strictEqual(sent.apiUrl, 'https://token-plan.example/v1/chat/completions');
 assert.strictEqual(sent.stream, true);
 
-// 2b. Not-running service prompts, starts service, then auto-runs the test
+// 2b. Not-running service shows in-page modal, starts service after confirm, then auto-runs the test
 serviceRunning = false;
-confirmAnswer = true;
 const startCallsBefore = calls.filter((c) => c[0] === 'startService').length;
 const testCallsBefore = calls.filter((c) => c[0] === 'testTts').length;
 elements.get('btnTest').textContent = '测试合成';
 elements.get('btnTest').disabled = false;
+assert.strictEqual(elements.get('confirmModal').style.display, undefined);
 ctx.testTts();
-assert.strictEqual(confirmMessages.length, 1, 'should ask whether to start service');
-assert.ok(confirmMessages[0].includes('启动服务'));
+assert.strictEqual(elements.get('confirmModal').style.display, 'flex');
+assert.ok(elements.get('confirmMessage').textContent.includes('启动服务'));
+assert.strictEqual(calls.filter((c) => c[0] === 'startService').length, startCallsBefore, 'service must not start before confirm');
+assert.strictEqual(elements.get('btnTest').textContent, '测试合成');
+ctx.resolveConfirm(true);
+assert.strictEqual(elements.get('confirmModal').style.display, 'none');
 assert.strictEqual(calls.filter((c) => c[0] === 'startService').length, startCallsBefore + 1);
 assert.strictEqual(calls.filter((c) => c[0] === 'testTts').length, testCallsBefore, 'test should wait for service');
 assert.strictEqual(elements.get('btnTest').textContent, '测试合成');
@@ -221,14 +223,15 @@ ctx.onTestError('boom');
 assert.strictEqual(elements.get('btnTest').textContent, '测试合成');
 assert.strictEqual(elements.get('btnTest').disabled, false);
 
-// 2c. Cancelling the prompt leaves the button untouched and does not start service
+// 2c. Cancelling the modal leaves the button untouched and does not start service
 serviceRunning = false;
-confirmAnswer = false;
 const startsBeforeCancel = calls.filter((c) => c[0] === 'startService').length;
 ctx.testTts();
+assert.strictEqual(elements.get('confirmModal').style.display, 'flex');
+ctx.resolveConfirm(false);
+assert.strictEqual(elements.get('confirmModal').style.display, 'none');
 assert.strictEqual(calls.filter((c) => c[0] === 'startService').length, startsBeforeCancel);
 assert.strictEqual(elements.get('btnTest').textContent, '测试合成');
-confirmAnswer = true;
 serviceRunning = true;
 
 // 3. Model-driven visibility

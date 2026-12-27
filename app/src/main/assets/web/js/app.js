@@ -3,6 +3,7 @@ let logRefreshTimer = null;
 let lastLogsKey = '';
 let pendingTestTts = false;
 let pendingTestTimer = null;
+let confirmCallback = null;
 
 function init() {
     applyEinkUi();
@@ -329,20 +330,22 @@ function testTts() {
     }
 
     if (!Android.isServiceRunning()) {
-        if (!confirm('服务未启动，是否启动服务并测试合成？')) return;
-        pendingTestTts = true;
-        if (!startService()) {
-            pendingTestTts = false;
-            return;
-        }
-        if (pendingTestTimer) clearTimeout(pendingTestTimer);
-        pendingTestTimer = setTimeout(function() {
-            pendingTestTimer = null;
-            if (pendingTestTts && !Android.isServiceRunning()) {
+        showConfirmDialog('服务未启动', '是否启动服务并测试合成？', '启动服务', function(ok) {
+            if (!ok) return;
+            pendingTestTts = true;
+            if (!startService()) {
                 pendingTestTts = false;
-                Android.showToast('服务启动失败，请检查端口占用或查看日志');
+                return;
             }
-        }, 5000);
+            if (pendingTestTimer) clearTimeout(pendingTestTimer);
+            pendingTestTimer = setTimeout(function() {
+                pendingTestTimer = null;
+                if (pendingTestTts && !Android.isServiceRunning()) {
+                    pendingTestTts = false;
+                    Android.showToast('服务启动失败，请检查端口占用或查看日志');
+                }
+            }, 5000);
+        });
         return;
     }
 
@@ -358,6 +361,24 @@ function runTestTts(text, config) {
     } catch (e) {
         onTestError(e && e.message ? e.message : String(e));
     }
+}
+
+function showConfirmDialog(title, message, okText, callback) {
+    confirmCallback = callback;
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmMessage').textContent = message;
+    document.getElementById('confirmOkBtn').textContent = okText;
+    document.getElementById('confirmModal').style.display = 'flex';
+    try {
+        document.getElementById('confirmOkBtn').focus();
+    } catch (e) {}
+}
+
+function resolveConfirm(ok) {
+    document.getElementById('confirmModal').style.display = 'none';
+    var callback = confirmCallback;
+    confirmCallback = null;
+    if (callback) callback(ok);
 }
 
 function onTestResult(fileUrl) {
