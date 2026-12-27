@@ -35,20 +35,21 @@ jobs:
 
     - name: Rename APK
       run: |
-        mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/MiMoTTSReader.apk || true
-        mv app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/MiMoTTSReader.apk || true
+        VERSION_NAME=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)
+        mv app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/MiMoTTSReader-v${VERSION_NAME}.apk" || true
+        mv app/build/outputs/apk/release/app-release-unsigned.apk "app/build/outputs/apk/release/MiMoTTSReader-v${VERSION_NAME}.apk" || true
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
         name: MiMoTTSReader
-        path: app/build/outputs/apk/release/MiMoTTSReader.apk
+        path: app/build/outputs/apk/release/MiMoTTSReader-v*.apk
 
     - name: Create Release on Tag
       if: startsWith(github.ref, 'refs/tags/v')
       uses: softprops/action-gh-release@v2
       with:
         generate_release_notes: false
-        files: app/build/outputs/apk/release/MiMoTTSReader.apk
+        files: app/build/outputs/apk/release/MiMoTTSReader-v*.apk
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

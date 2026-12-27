@@ -52,6 +52,12 @@
             <section class="card config-section">
                 <h2>基础配置</h2>
                 <div class="form-group">
+                    <label for="apiUrl">API 地址（可选）</label>
+                    <input type="url" id="apiUrl" placeholder="默认 https://api.xiaomimimo.com/v1/chat/completions">
+                    <small class="hint">留空使用默认地址；Token Plan 等兼容接口可填写完整请求 URL</small>
+                </div>
+
+                <div class="form-group">
                     <label for="apiKey">MiMo API Key <span class="required">*</span></label>
                     <div class="input-with-btn">
                         <input type="password" id="apiKey" placeholder="输入你的 MiMo API Key">
@@ -62,23 +68,17 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="apiUrl">API 地址（可选）</label>
-                    <input type="url" id="apiUrl" placeholder="默认 https://api.xiaomimimo.com/v1/chat/completions">
-                    <small class="hint">留空使用默认地址；Token Plan 等兼容接口可填写完整请求 URL</small>
-                </div>
-
-                <div class="form-group">
-                    <label for="voiceSelect">音色选择</label>
-                    <select id="voiceSelect" onchange="onVoiceChange()"></select>
-                </div>
-
-                <div class="form-group">
                     <label for="modelSelect">模型选择</label>
                     <select id="modelSelect" onchange="onModelChange()">
                         <option value="mimo-v2.5-tts">MiMo-V2.5-TTS (预置音色)</option>
                         <option value="mimo-v2.5-tts-voicedesign">MiMo-V2.5-TTS-VoiceDesign (音色设计)</option>
                         <option value="mimo-v2.5-tts-voiceclone">MiMo-V2.5-TTS-VoiceClone (音色复刻)</option>
                     </select>
+                </div>
+
+                <div class="form-group" id="voiceSelectGroup">
+                    <label for="voiceSelect">音色选择</label>
+                    <select id="voiceSelect" onchange="onVoiceChange()"></select>
                 </div>
 
                 <div class="form-group" id="voiceCloneGroup" style="display:none;">
@@ -209,7 +209,7 @@
         </main>
 
         <footer class="app-footer">
-            <p>MiMo TTS Reader v1.1.0</p>
+            <p>MiMo TTS Reader v1.1.1</p>
         </footer>
     </div>
 

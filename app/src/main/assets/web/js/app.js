@@ -1,6 +1,8 @@
 let currentConfig = null;
 let logRefreshTimer = null;
 let lastLogsKey = '';
+let pendingTestTts = false;
+let pendingTestTimer = null;
 
 function init() {
     applyEinkUi();
@@ -101,6 +103,7 @@ function fillForm(config) {
 function onModelChange() {
     var model = document.getElementById('modelSelect').value;
     var voiceSelect = document.getElementById('voiceSelect');
+    var voiceGroup = document.getElementById('voiceSelectGroup');
     var userMessage = document.getElementById('userMessage');
     var hint = document.getElementById('userMessageHint');
     var cloneGroup = document.getElementById('voiceCloneGroup');
@@ -108,7 +111,9 @@ function onModelChange() {
     var singingGroup = document.getElementById('singingGroup');
     var directorBtn = document.getElementById('directorTemplateBtn');
 
-    voiceSelect.disabled = model !== 'mimo-v2.5-tts';
+    var isPreset = model === 'mimo-v2.5-tts';
+    voiceSelect.disabled = !isPreset;
+    voiceGroup.style.display = isPreset ? 'block' : 'none';
     cloneGroup.style.display = model === 'mimo-v2.5-tts-voiceclone' ? 'block' : 'none';
     optimizeGroup.style.display = model === 'mimo-v2.5-tts-voicedesign' ? 'block' : 'none';
     singingGroup.style.display = model === 'mimo-v2.5-tts' ? 'block' : 'none';
@@ -218,9 +223,10 @@ function saveConfig() {
 }
 
 function startService() {
-    if (!saveConfig()) return;
+    if (!saveConfig()) return false;
     // 状态由 TtsService.isRunning 回调更新，避免启动失败时界面误显示为运行中
     Android.startService();
+    return true;
 }
 
 function stopService() {
@@ -268,6 +274,14 @@ function updateServiceUI(running) {
 
 function onServiceStateChanged(running) {
     updateServiceUI(running);
+    if (running && pendingTestTts) {
+        pendingTestTts = false;
+        if (pendingTestTimer) {
+            clearTimeout(pendingTestTimer);
+            pendingTestTimer = null;
+        }
+        testTts();
+    }
 }
 
 function updateLegadoRule() {
@@ -314,11 +328,36 @@ function testTts() {
         return;
     }
 
+    if (!Android.isServiceRunning()) {
+        if (!confirm('服务未启动，是否启动服务并测试合成？')) return;
+        pendingTestTts = true;
+        if (!startService()) {
+            pendingTestTts = false;
+            return;
+        }
+        if (pendingTestTimer) clearTimeout(pendingTestTimer);
+        pendingTestTimer = setTimeout(function() {
+            pendingTestTimer = null;
+            if (pendingTestTts && !Android.isServiceRunning()) {
+                pendingTestTts = false;
+                Android.showToast('服务启动失败，请检查端口占用或查看日志');
+            }
+        }, 5000);
+        return;
+    }
+
+    runTestTts(text, config);
+}
+
+function runTestTts(text, config) {
     var btn = document.getElementById('btnTest');
     btn.disabled = true;
     btn.textContent = '合成中...';
-
-    Android.testTts(text, JSON.stringify(config));
+    try {
+        Android.testTts(text, JSON.stringify(config));
+    } catch (e) {
+        onTestError(e && e.message ? e.message : String(e));
+    }
 }
 
 function onTestResult(fileUrl) {

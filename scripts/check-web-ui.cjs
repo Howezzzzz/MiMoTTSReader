@@ -8,7 +8,7 @@ const html = fs.readFileSync(path.join(root, 'app/src/main/assets/web/index.html
 const appJs = fs.readFileSync(path.join(root, 'app/src/main/assets/web/js/app.js'), 'utf8');
 
 const requiredIds = [
-  'apiKey', 'apiUrl', 'voiceSelect', 'modelSelect', 'dialectSelect', 'styleTag',
+  'apiKey', 'apiUrl', 'voiceSelect', 'voiceSelectGroup', 'modelSelect', 'dialectSelect', 'styleTag',
   'userMessage', 'userMessageHint', 'serverPort', 'autoStart', 'streamMode',
   'optimizeTextPreview', 'optimizePreviewGroup', 'singingMode', 'singingGroup',
   'voiceCloneGroup', 'voiceSampleInfo', 'directorTemplateBtn', 'testText', 'btnTest',
@@ -21,6 +21,8 @@ const htmlIds = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
 for (const id of requiredIds) {
   assert.ok(htmlIds.has(id), 'index.html missing id: ' + id);
 }
+assert.ok(html.indexOf('id="apiUrl"') < html.indexOf('id="apiKey"'), 'apiUrl should come before apiKey');
+assert.ok(html.indexOf('id="modelSelect"') < html.indexOf('id="voiceSelect"'), 'modelSelect should come before voiceSelect');
 
 function makeClassList() {
   const set = new Set();
@@ -62,6 +64,9 @@ let nextTimerId = 1;
 const activeTimers = new Map();
 let logsValue = '[]';
 let getLogsCalls = 0;
+let serviceRunning = false;
+let confirmAnswer = true;
+const confirmMessages = [];
 
 const listeners = {};
 const calls = [];
@@ -98,7 +103,7 @@ const Android = {
   },
   getVoices() { return JSON.stringify([{ id: '冰糖', name: '冰糖', gender: '女性', language: '中文' }]); },
   getLegadoRule() { return JSON.stringify({ url: 'http://localhost:9966/api/reader/tts/stream' }); },
-  isServiceRunning() { return false; },
+  isServiceRunning() { return serviceRunning; },
   saveConfig(json) { calls.push(['saveConfig', json]); return true; },
   startService() { calls.push(['startService']); },
   stopService() { calls.push(['stopService']); },
@@ -118,6 +123,7 @@ const Android = {
 
 const ctx = {
   document, Android, console, navigator: {}, localStorage,
+  confirm: (message) => { confirmMessages.push(message); return confirmAnswer; },
   setInterval: (fn, ms) => { const id = nextTimerId++; activeTimers.set(id, ms); return id; },
   clearInterval: (id) => { activeTimers.delete(id); },
   setTimeout: () => 1, clearTimeout: () => {},
@@ -180,6 +186,7 @@ assert.strictEqual(config.optimizeTextPreview, true);
 assert.strictEqual(config.singingMode, true);
 
 // 2. testTts passes unsaved form values
+serviceRunning = true;
 elements.get('apiKey').value = 'sk-test-unsaved';
 elements.get('testText').value = '测试文本';
 ctx.testTts();
@@ -191,10 +198,44 @@ assert.strictEqual(sent.mimoApiKey, 'sk-test-unsaved');
 assert.strictEqual(sent.apiUrl, 'https://token-plan.example/v1/chat/completions');
 assert.strictEqual(sent.stream, true);
 
+// 2b. Not-running service prompts, starts service, then auto-runs the test
+serviceRunning = false;
+confirmAnswer = true;
+const startCallsBefore = calls.filter((c) => c[0] === 'startService').length;
+const testCallsBefore = calls.filter((c) => c[0] === 'testTts').length;
+elements.get('btnTest').textContent = '测试合成';
+elements.get('btnTest').disabled = false;
+ctx.testTts();
+assert.strictEqual(confirmMessages.length, 1, 'should ask whether to start service');
+assert.ok(confirmMessages[0].includes('启动服务'));
+assert.strictEqual(calls.filter((c) => c[0] === 'startService').length, startCallsBefore + 1);
+assert.strictEqual(calls.filter((c) => c[0] === 'testTts').length, testCallsBefore, 'test should wait for service');
+assert.strictEqual(elements.get('btnTest').textContent, '测试合成');
+assert.strictEqual(elements.get('btnTest').disabled, false);
+serviceRunning = true;
+ctx.onServiceStateChanged(true);
+assert.strictEqual(calls.filter((c) => c[0] === 'testTts').length, testCallsBefore + 1, 'test should auto-run after service starts');
+assert.strictEqual(elements.get('btnTest').textContent, '合成中...');
+assert.strictEqual(elements.get('btnTest').disabled, true);
+ctx.onTestError('boom');
+assert.strictEqual(elements.get('btnTest').textContent, '测试合成');
+assert.strictEqual(elements.get('btnTest').disabled, false);
+
+// 2c. Cancelling the prompt leaves the button untouched and does not start service
+serviceRunning = false;
+confirmAnswer = false;
+const startsBeforeCancel = calls.filter((c) => c[0] === 'startService').length;
+ctx.testTts();
+assert.strictEqual(calls.filter((c) => c[0] === 'startService').length, startsBeforeCancel);
+assert.strictEqual(elements.get('btnTest').textContent, '测试合成');
+confirmAnswer = true;
+serviceRunning = true;
+
 // 3. Model-driven visibility
 elements.get('modelSelect').value = 'mimo-v2.5-tts-voicedesign';
 ctx.onModelChange();
 assert.strictEqual(elements.get('voiceSelect').disabled, true);
+assert.strictEqual(elements.get('voiceSelectGroup').style.display, 'none');
 assert.strictEqual(elements.get('optimizePreviewGroup').style.display, 'block');
 assert.strictEqual(elements.get('singingGroup').style.display, 'none');
 assert.strictEqual(elements.get('voiceCloneGroup').style.display, 'none');
@@ -205,6 +246,7 @@ elements.get('modelSelect').value = 'mimo-v2.5-tts-voiceclone';
 ctx.onModelChange();
 assert.strictEqual(elements.get('voiceCloneGroup').style.display, 'block');
 assert.strictEqual(elements.get('voiceSelect').disabled, true);
+assert.strictEqual(elements.get('voiceSelectGroup').style.display, 'none');
 assert.strictEqual(elements.get('optimizePreviewGroup').style.display, 'none');
 assert.strictEqual(elements.get('singingGroup').style.display, 'none');
 assert.strictEqual(elements.get('directorTemplateBtn').style.display, 'block');
@@ -217,6 +259,7 @@ assert.strictEqual(elements.get('voiceCloneGroup').style.display, 'none');
 assert.strictEqual(elements.get('optimizePreviewGroup').style.display, 'none');
 assert.strictEqual(elements.get('singingGroup').style.display, 'block');
 assert.strictEqual(elements.get('voiceSelect').disabled, false);
+assert.strictEqual(elements.get('voiceSelectGroup').style.display, 'block');
 assert.strictEqual(elements.get('directorTemplateBtn').style.display, 'block');
 
 // 3b. Switching models clears options unsupported by the new model
@@ -257,6 +300,7 @@ ctx.fillForm({
 assert.strictEqual(elements.get('modelSelect').value, 'mimo-v2.5-tts-voiceclone');
 assert.strictEqual(elements.get('streamMode').checked, true);
 assert.strictEqual(elements.get('voiceCloneGroup').style.display, 'block');
+assert.strictEqual(elements.get('voiceSelectGroup').style.display, 'none');
 assert.strictEqual(elements.get('singingGroup').style.display, 'none');
 
 // 7. saveConfig collects checked values

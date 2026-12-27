@@ -7,7 +7,9 @@ import android.Manifest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -27,6 +29,10 @@ import com.mimo.ttsreader.util.ConfigManager
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val INDEX_URL = "file:///android_asset/web/index.html"
+    }
 
     private var webView: WebView? = null
 
@@ -61,34 +67,73 @@ class MainActivity : AppCompatActivity() {
         controller.isAppearanceLightNavigationBars = enabled
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         requestPermissions()
 
-        webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = true
-            settings.allowContentAccess = true
-            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            settings.mediaPlaybackRequiresUserGesture = false
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest): Boolean {
-                    // 只允许加载本地页面，防止外部网页拿到 Android JS 接口
-                    return !request.url.toString().startsWith("file:///android_asset/")
-                }
-            }
-            webChromeClient = WebChromeClient()
-            addJavascriptInterface(WebAppInterface(), "Android")
-        }
-
+        webView = createWebView()
         setContentView(webView)
 
-        webView!!.loadUrl("file:///android_asset/web/index.html")
-
         observeServiceState()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWebView(): WebView {
+        val view = WebView(this)
+        view.settings.javaScriptEnabled = true
+        view.settings.domStorageEnabled = true
+        view.settings.allowFileAccess = true
+        view.settings.allowContentAccess = true
+        view.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        view.settings.mediaPlaybackRequiresUserGesture = false
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest): Boolean {
+                // 只允许加载本地页面，防止外部网页拿到 Android JS 接口
+                return !request.url.toString().startsWith("file:///android_asset/")
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                val running = TtsService.isRunning.value
+                view?.evaluateJavascript(
+                    "if(typeof onServiceStateChanged==='function'){onServiceStateChanged($running);}",
+                    null
+                )
+                refreshLogs()
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                // WebView 渲染进程被系统回收时重建，避免回到界面一片空白
+                window.decorView.post {
+                    if (view === webView) recreateWebView()
+                }
+                return true
+            }
+        }
+        view.webChromeClient = WebChromeClient()
+        view.addJavascriptInterface(WebAppInterface(), "Android")
+        view.loadUrl(INDEX_URL)
+        return view
+    }
+
+    private fun recreateWebView() {
+        val old = webView
+        webView = null
+        old?.let { destroyWebView(it) }
+        val fresh = createWebView()
+        webView = fresh
+        setContentView(fresh)
+    }
+
+    private fun destroyWebView(view: WebView) {
+        try {
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.stopLoading()
+            view.removeJavascriptInterface("Android")
+            view.destroy()
+        } catch (_: Exception) {
+        }
     }
 
     private fun observeServiceState() {
@@ -142,8 +187,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun notifyTestError(message: String) {
+        runOnUiThread {
+            webView?.evaluateJavascript(
+                "if(typeof onTestError==='function'){onTestError(${Gson().toJson(message)});}",
+                null
+            )
+        }
+    }
+
     override fun onDestroy() {
-        webView?.destroy()
+        webView?.let { destroyWebView(it) }
         webView = null
         super.onDestroy()
     }
@@ -315,9 +369,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun testTts(text: String, configJson: String) {
             if (!TtsService.isRunning.value) {
-                runOnUiThread {
-                    Toast.makeText(this@MainActivity, "请先启动服务", Toast.LENGTH_SHORT).show()
-                }
+                notifyTestError("服务未启动，请先启动服务")
                 return
             }
 
@@ -327,9 +379,7 @@ class MainActivity : AppCompatActivity() {
                 null
             } ?: ConfigManager.getConfig(this@MainActivity)
             if (config.mimoApiKey.isBlank()) {
-                runOnUiThread {
-                    Toast.makeText(this@MainActivity, "请先配置 API Key", Toast.LENGTH_SHORT).show()
-                }
+                notifyTestError("请先配置 API Key")
                 return
             }
 
@@ -368,13 +418,7 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 } catch (e: Exception) {
-                    val message = e.message ?: "未知错误"
-                    runOnUiThread {
-                        webView?.evaluateJavascript(
-                            "if(typeof onTestError==='function'){onTestError(${Gson().toJson(message)});}",
-                            null
-                        )
-                    }
+                    notifyTestError(e.message ?: "未知错误")
                 }
             }
         }
