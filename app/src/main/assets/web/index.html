@@ -5,10 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>MiMo TTS Reader</title>
     <link rel="stylesheet" href="css/style.css">
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('einkMode') === '1') {
+                    document.documentElement.classList.add('eink');
+                    if (typeof Android !== 'undefined' && typeof Android.setEinkMode === 'function') {
+                        Android.setEinkMode(true);
+                    }
+                }
+            } catch (e) {}
+        })();
+    </script>
 </head>
 <body>
     <div class="app-container">
         <header class="app-header">
+            <button type="button" class="eink-toggle" id="einkToggle" onclick="toggleEinkMode()" aria-pressed="false">墨水屏模式：关</button>
             <h1>MiMo TTS Reader</h1>
             <div class="status-badge" id="statusBadge">
                 <span class="status-dot"></span>
@@ -183,6 +196,7 @@
                     <div class="log-empty">暂无日志</div>
                 </div>
                 <button class="btn btn-secondary btn-block" onclick="clearLogs()" style="margin-top:8px;">清空日志</button>
+                <button class="btn btn-secondary btn-block refresh-logs-btn" id="refreshLogsBtn" onclick="refreshLogs()" style="margin-top:8px;">刷新日志</button>
             </section>
 
             <section class="card advanced-section">
@@ -195,7 +209,7 @@
         </main>
 
         <footer class="app-footer">
-            <p>MiMo TTS Reader v1.0.1</p>
+            <p>MiMo TTS Reader v1.1.0</p>
         </footer>
     </div>
 

@@ -1,15 +1,50 @@
 let currentConfig = null;
 let logRefreshTimer = null;
+let lastLogsKey = '';
 
 function init() {
+    applyEinkUi();
     loadConfig();
     loadVoices();
     updateServiceUI(Android.isServiceRunning());
     startLogRefresh();
 }
 
+function isEinkMode() {
+    return document.documentElement.classList.contains('eink');
+}
+
+function applyEinkUi() {
+    var on = isEinkMode();
+    var btn = document.getElementById('einkToggle');
+    if (btn) {
+        btn.textContent = on ? '墨水屏模式：开' : '墨水屏模式：关';
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (typeof Android !== 'undefined' && typeof Android.setEinkMode === 'function') {
+        try {
+            Android.setEinkMode(on);
+        } catch (e) {}
+    }
+}
+
+function toggleEinkMode() {
+    var on = !isEinkMode();
+    document.documentElement.classList.toggle('eink', on);
+    try {
+        localStorage.setItem('einkMode', on ? '1' : '0');
+    } catch (e) {}
+    applyEinkUi();
+    if (on) {
+        stopLogRefresh();
+    } else {
+        startLogRefresh();
+    }
+}
+
 function startLogRefresh() {
-    if (logRefreshTimer) clearInterval(logRefreshTimer);
+    stopLogRefresh();
+    if (isEinkMode()) return;
     logRefreshTimer = setInterval(function() {
         try {
             var logsJson = Android.getLogs();
@@ -18,6 +53,22 @@ function startLogRefresh() {
             }
         } catch(e) {}
     }, 2000);
+}
+
+function stopLogRefresh() {
+    if (logRefreshTimer) {
+        clearInterval(logRefreshTimer);
+        logRefreshTimer = null;
+    }
+}
+
+function refreshLogs() {
+    try {
+        var logsJson = Android.getLogs();
+        if (logsJson) {
+            onLogsUpdate(logsJson);
+        }
+    } catch (e) {}
 }
 
 function loadConfig() {
@@ -317,6 +368,9 @@ function onLogsUpdate(logsJson) {
         } else {
             logs = logsJson;
         }
+        var key = JSON.stringify(logs || []);
+        if (key === lastLogsKey) return;
+        lastLogsKey = key;
         var container = document.getElementById('logContainer');
         if (!logs || logs.length === 0) {
             container.innerHTML = '<div class="log-empty">暂无日志</div>';
@@ -334,6 +388,7 @@ function onLogsUpdate(logsJson) {
 
 function clearLogs() {
     Android.clearLogs();
+    lastLogsKey = '';
     document.getElementById('logContainer').innerHTML = '<div class="log-empty">暂无日志</div>';
 }
 

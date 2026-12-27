@@ -13,7 +13,8 @@ const requiredIds = [
   'optimizeTextPreview', 'optimizePreviewGroup', 'singingMode', 'singingGroup',
   'voiceCloneGroup', 'voiceSampleInfo', 'directorTemplateBtn', 'testText', 'btnTest',
   'legadoRule', 'logContainer', 'statusBadge', 'serviceStatus', 'btnStart', 'btnStop',
-  'btnRestart', 'serverUrl', 'audioPlayer', 'audioPlayerContainer', 'eyeIcon'
+  'btnRestart', 'serverUrl', 'audioPlayer', 'audioPlayerContainer', 'eyeIcon',
+  'einkToggle', 'refreshLogsBtn'
 ];
 
 const htmlIds = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
@@ -21,29 +22,67 @@ for (const id of requiredIds) {
   assert.ok(htmlIds.has(id), 'index.html missing id: ' + id);
 }
 
+function makeClassList() {
+  const set = new Set();
+  return {
+    add(c) { set.add(c); },
+    remove(c) { set.delete(c); },
+    contains(c) { return set.has(c); },
+    toggle(c, force) {
+      const on = force === undefined ? !set.has(c) : !!force;
+      if (on) set.add(c); else set.delete(c);
+      return on;
+    }
+  };
+}
+
 const elements = new Map();
 function makeElement(id) {
   const children = [];
   return {
     id, value: '', textContent: '', innerHTML: '', disabled: false, checked: false,
-    placeholder: '', className: '', style: {}, children,
+    placeholder: '', className: '', style: {}, children, attributes: {},
     appendChild(child) { children.push(child); },
     querySelector() { return elements.get('__statusText'); },
-    select() {}, focus() {}
+    select() {}, focus() {},
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; }
   };
 }
 elements.set('__statusText', makeElement('__statusText'));
 for (const id of htmlIds) elements.set(id, makeElement(id));
 
+const documentElement = { classList: makeClassList() };
+const storage = {};
+const localStorage = {
+  getItem(key) { return Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null; },
+  setItem(key, value) { storage[key] = String(value); }
+};
+let nextTimerId = 1;
+const activeTimers = new Map();
+let logsValue = '[]';
+let getLogsCalls = 0;
+
 const listeners = {};
 const calls = [];
 let voiceSample = null;
 const document = {
+  documentElement,
   getElementById(id) {
     if (!elements.has(id)) throw new Error('missing element: ' + id);
     return elements.get(id);
   },
-  createElement(tag) { return makeElement('__created_' + tag); },
+  createElement(tag) {
+    const el = makeElement('__created_' + tag);
+    if (tag === 'div') {
+      Object.defineProperty(el, 'innerHTML', {
+        get() {
+          return String(el.textContent).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+      });
+    }
+    return el;
+  },
   addEventListener(ev, fn) { listeners[ev] = fn; },
   body: { appendChild() {}, removeChild() {} },
   execCommand() {}
@@ -64,8 +103,9 @@ const Android = {
   startService() { calls.push(['startService']); },
   stopService() { calls.push(['stopService']); },
   restartService() { calls.push(['restartService']); },
-  getLogs() { return '[]'; },
+  getLogs() { getLogsCalls++; return logsValue; },
   clearLogs() { calls.push(['clearLogs']); },
+  setEinkMode(enabled) { calls.push(['setEinkMode', enabled]); },
   testTts(text, configJson) { calls.push(['testTts', text, configJson]); },
   getVoiceSampleInfo() { calls.push(['getVoiceSampleInfo']); return JSON.stringify(voiceSample); },
   pickVoiceSample() { calls.push(['pickVoiceSample']); },
@@ -77,8 +117,9 @@ const Android = {
 };
 
 const ctx = {
-  document, Android, console, navigator: {},
-  setInterval: () => 1, clearInterval: () => {},
+  document, Android, console, navigator: {}, localStorage,
+  setInterval: (fn, ms) => { const id = nextTimerId++; activeTimers.set(id, ms); return id; },
+  clearInterval: (id) => { activeTimers.delete(id); },
   setTimeout: () => 1, clearTimeout: () => {},
   JSON, parseInt, Math, Date, String, Number, Object, Array
 };
@@ -90,6 +131,42 @@ function assertLastToast(text) {
   const toasts = calls.filter((c) => c[0] === 'toast');
   assert.ok(toasts.length > 0 && toasts[toasts.length - 1][1].includes(text), 'expected toast: ' + text);
 }
+
+// 0. E-ink mode defaults off; toggling persists, updates bridge and log polling
+assert.strictEqual(documentElement.classList.contains('eink'), false);
+assert.strictEqual(elements.get('einkToggle').textContent, '墨水屏模式：关');
+assert.strictEqual(elements.get('einkToggle').getAttribute('aria-pressed'), 'false');
+assert.ok(calls.some((c) => c[0] === 'setEinkMode' && c[1] === false), 'initial setEinkMode(false) missing');
+assert.strictEqual(activeTimers.size, 1);
+assert.strictEqual([...activeTimers.values()][0], 2000);
+
+ctx.toggleEinkMode();
+assert.strictEqual(documentElement.classList.contains('eink'), true);
+assert.strictEqual(storage.einkMode, '1');
+assert.strictEqual(elements.get('einkToggle').textContent, '墨水屏模式：开');
+assert.strictEqual(elements.get('einkToggle').getAttribute('aria-pressed'), 'true');
+assert.strictEqual(calls.filter((c) => c[0] === 'setEinkMode').pop()[1], true);
+assert.strictEqual(activeTimers.size, 0, 'log polling should stop in e-ink mode');
+
+logsValue = JSON.stringify(['[10:00:00] MiMo TTS Reader ready']);
+const logsBefore = getLogsCalls;
+ctx.refreshLogs();
+assert.strictEqual(getLogsCalls, logsBefore + 1);
+assert.ok(elements.get('logContainer').innerHTML.includes('ready'));
+elements.get('logContainer').innerHTML = 'sentinel';
+ctx.onLogsUpdate(logsValue);
+assert.strictEqual(elements.get('logContainer').innerHTML, 'sentinel', 'unchanged logs should not rewrite DOM');
+logsValue = JSON.stringify(['[10:00:01] Server started on port 9966']);
+ctx.refreshLogs();
+assert.ok(elements.get('logContainer').innerHTML.includes('Server started'));
+
+ctx.toggleEinkMode();
+assert.strictEqual(documentElement.classList.contains('eink'), false);
+assert.strictEqual(storage.einkMode, '0');
+assert.strictEqual(elements.get('einkToggle').textContent, '墨水屏模式：关');
+assert.strictEqual(elements.get('einkToggle').getAttribute('aria-pressed'), 'false');
+assert.strictEqual(calls.filter((c) => c[0] === 'setEinkMode').pop()[1], false);
+assert.strictEqual(activeTimers.size, 1, 'log polling should resume when e-ink mode is off');
 
 // 1. collectConfig includes new flags + apiUrl
 elements.get('apiUrl').value = ' https://token-plan.example/v1/chat/completions ';
@@ -188,5 +265,19 @@ const saveCall = calls.filter((c) => c[0] === 'saveConfig').pop();
 const saved = JSON.parse(saveCall[1]);
 assert.strictEqual(saved.stream, true);
 assert.strictEqual(saved.model, 'mimo-v2.5-tts-voiceclone');
+
+// 8. Inline head script applies a persisted e-ink preference before app.js runs
+const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(inlineScript, 'inline e-ink script missing');
+const early = { classes: makeClassList(), einkCalls: [] };
+const earlyCtx = {
+  document: { documentElement: { classList: early.classes } },
+  localStorage: { getItem: (k) => (k === 'einkMode' ? '1' : null) },
+  Android: { setEinkMode: (v) => early.einkCalls.push(v) }
+};
+vm.createContext(earlyCtx);
+vm.runInContext(inlineScript[1], earlyCtx);
+assert.strictEqual(early.classes.contains('eink'), true);
+assert.deepStrictEqual(early.einkCalls, [true]);
 
 console.log('web-ui check OK');

@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.gson.Gson
 import com.mimo.ttsreader.model.TtsModels
@@ -49,6 +50,15 @@ class MainActivity : AppCompatActivity() {
             "if(typeof onVoiceSampleChanged==='function'){onVoiceSampleChanged($json);}",
             null
         )
+    }
+
+    private fun applyEinkSystemBars(enabled: Boolean) {
+        val bg = if (enabled) android.graphics.Color.WHITE else ContextCompat.getColor(this, R.color.background)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = enabled
+        controller.isAppearanceLightNavigationBars = enabled
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -186,6 +196,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun clearLogs() {
             TtsService.clearLogs()
+        }
+
+        @JavascriptInterface
+        fun setEinkMode(enabled: Boolean) {
+            runOnUiThread { applyEinkSystemBars(enabled) }
         }
 
         @JavascriptInterface

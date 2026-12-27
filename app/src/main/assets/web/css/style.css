@@ -403,3 +403,343 @@ body {
         flex: none;
     }
 }
+
+/* 墨水屏模式基础按钮（标准模式下的切换入口） */
+.eink-toggle {
+    display: inline-block;
+    min-height: 36px;
+    margin-bottom: 12px;
+    padding: 8px 14px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.refresh-logs-btn {
+    display: none;
+}
+
+/* 墨水屏模式：纯白底 / 纯黑字 / 无渐变阴影 / 无动画 */
+html.eink {
+    --bg-primary: #ffffff;
+    --bg-secondary: #ffffff;
+    --bg-card: #ffffff;
+    --bg-input: #ffffff;
+    --text-primary: #000000;
+    --text-secondary: #111111;
+    --text-hint: #222222;
+    --accent: #000000;
+    --accent-dark: #000000;
+    --danger: #000000;
+    --success: #000000;
+    --warning: #000000;
+    --border: #000000;
+    --shadow: transparent;
+    --radius: 0px;
+    --radius-sm: 0px;
+}
+
+html.eink,
+html.eink body {
+    background: #ffffff;
+}
+
+html.eink body {
+    color: #000000;
+    font-size: 16px;
+}
+
+html.eink *,
+html.eink *::before,
+html.eink *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+}
+
+html.eink .app-container {
+    padding: 16px;
+}
+
+html.eink .app-header {
+    padding: 16px 0;
+}
+
+html.eink .app-header h1 {
+    background: none;
+    -webkit-text-fill-color: #000000;
+    color: #000000;
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+}
+
+html.eink .eink-toggle {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    margin-bottom: 14px;
+    padding: 10px 16px;
+    background: #000000;
+    color: #ffffff;
+    border: 2px solid #000000;
+    border-radius: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+html.eink .status-badge {
+    background: #ffffff;
+    color: #000000;
+    border: 2px solid #000000;
+    border-radius: 0;
+    padding: 6px 16px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+html.eink .status-badge .status-dot {
+    display: none;
+}
+
+html.eink .status-badge.running {
+    background: #000000;
+    color: #ffffff;
+}
+
+html.eink .status-badge.running .status-text {
+    color: #ffffff;
+}
+
+html.eink .card {
+    background: #ffffff;
+    border: 2px solid #000000;
+    border-radius: 0;
+    padding: 18px;
+    margin-bottom: 16px;
+}
+
+html.eink .card h2 {
+    color: #000000;
+    font-size: 19px;
+    font-weight: 800;
+    border-bottom: 2px solid #000000;
+    padding-bottom: 8px;
+}
+
+html.eink .card h3 {
+    color: #000000;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+html.eink .info-row .label {
+    color: #111111;
+    font-size: 15px;
+}
+
+html.eink .info-row .value {
+    color: #000000;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+html.eink .btn {
+    min-height: 48px;
+    padding: 12px 18px;
+    background: #ffffff;
+    color: #000000;
+    border: 2px solid #000000;
+    border-radius: 0;
+    font-size: 16px;
+    font-weight: 700;
+    box-shadow: none;
+}
+
+html.eink .btn:active {
+    transform: none;
+    background: #000000;
+    color: #ffffff;
+}
+
+html.eink .btn-primary,
+html.eink .btn-danger,
+html.eink .btn-accent {
+    background: #000000;
+    color: #ffffff;
+}
+
+html.eink .btn-secondary {
+    background: #ffffff;
+    color: #000000;
+}
+
+html.eink .btn:hover:not(:disabled),
+html.eink .btn-primary:hover:not(:disabled) {
+    box-shadow: none;
+}
+
+html.eink .btn:disabled {
+    opacity: 1;
+    background: #ffffff;
+    color: #444444;
+    border: 2px dashed #444444;
+}
+
+html.eink .btn-icon {
+    min-width: 48px;
+    min-height: 48px;
+    background: #ffffff;
+    color: #000000;
+    border: 2px solid #000000;
+    border-radius: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+html.eink .form-group label {
+    color: #000000;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+html.eink .form-group input[type="text"],
+html.eink .form-group input[type="url"],
+html.eink .form-group input[type="password"],
+html.eink .form-group input[type="number"],
+html.eink .form-group select,
+html.eink .form-group textarea {
+    min-height: 48px;
+    padding: 12px 14px;
+    background: #ffffff;
+    color: #000000;
+    border: 2px solid #000000;
+    border-radius: 0;
+    font-size: 16px;
+}
+
+html.eink .form-group input:focus,
+html.eink .form-group select:focus,
+html.eink .form-group textarea:focus {
+    border-color: #000000;
+    outline: 2px solid #000000;
+    outline-offset: 2px;
+}
+
+html.eink .form-group select {
+    appearance: auto;
+    -webkit-appearance: auto;
+    background-image: none;
+    padding-right: 12px;
+}
+
+html.eink .form-group textarea {
+    min-height: 72px;
+}
+
+html.eink .checkbox-group label {
+    min-height: 44px;
+    gap: 10px;
+    color: #000000;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+html.eink .checkbox-group input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    accent-color: #000000;
+}
+
+html.eink .hint {
+    color: #222222;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+html.eink .required {
+    color: #000000;
+}
+
+html.eink .voice-sample-row .btn {
+    min-height: 44px;
+    padding: 10px 14px;
+}
+
+html.eink .rule-display,
+html.eink .log-container {
+    background: #ffffff;
+    border: 1px solid #000000;
+    border-radius: 0;
+    color: #000000;
+}
+
+html.eink .rule-display pre {
+    color: #000000;
+    font-size: 13px;
+}
+
+html.eink .legado-help ol {
+    color: #111111;
+    font-size: 14px;
+}
+
+html.eink .log-container {
+    font-size: 13px;
+}
+
+html.eink .log-entry {
+    border-bottom: 1px dotted #000000;
+}
+
+html.eink .log-entry:last-child {
+    border-bottom: none;
+}
+
+html.eink .log-time {
+    color: #222222;
+}
+
+html.eink .log-msg {
+    color: #000000;
+}
+
+html.eink .log-msg.error {
+    color: #000000;
+    font-weight: 700;
+}
+
+html.eink .log-msg.error::before {
+    content: "✕ ";
+}
+
+html.eink .log-msg.success {
+    color: #000000;
+    font-weight: 700;
+}
+
+html.eink .log-msg.success::before {
+    content: "✓ ";
+}
+
+html.eink .log-empty {
+    color: #222222;
+    font-size: 14px;
+}
+
+html.eink .app-footer {
+    color: #222222;
+    font-size: 13px;
+}
+
+html.eink .refresh-logs-btn {
+    display: block;
+}
+
+html.eink .audio-player audio {
+    border: 1px solid #000000;
+    border-radius: 0;
+}
