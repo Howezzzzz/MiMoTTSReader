@@ -5,23 +5,74 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.mimo.ttsreader.api.MiMoTtsClient
+import com.mimo.ttsreader.model.TtsModels
 import com.mimo.ttsreader.model.VoiceConfig
 import com.mimo.ttsreader.model.VoiceRegistry
 import com.mimo.ttsreader.util.AudioUtils
+import com.mimo.ttsreader.util.ConfigManager
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayInputStream
-import java.io.InputStream
 import java.net.URLDecoder
 
 class TtsServer(
     private val context: Context,
     private val configProvider: () -> VoiceConfig,
     port: Int
-) : NanoHTTPD(port) {
+) : NanoHTTPD("127.0.0.1", port) {
 
     companion object {
         private const val TAG = "TtsServer"
+
+        // Legado 的 speakSpeed 为 5-50（默认 10），映射到本应用 1-9 档位
+        internal fun legadoSpeedToInternal(raw: Double?): Int = when {
+            raw == null -> 5
+            raw <= 7 -> 2
+            raw <= 9 -> 4
+            raw <= 14 -> 5
+            raw <= 22 -> 8
+            else -> 10
+        }
+
+        internal fun parseAllParams(session: IHTTPSession): Map<String, String> {
+            var postData = ""
+            if (session.method == Method.POST) {
+                try {
+                    val files = HashMap<String, String>()
+                    session.parseBody(files)
+                    postData = files["postData"] ?: ""
+                } catch (_: Exception) {
+                }
+            }
+
+            // NanoHTTPD 会把 application/x-www-form-urlencoded 的 POST body 合并进 session.parms，
+            // 所以必须在 parseBody 之后再读取 parms
+            val result = mutableMapOf<String, String>()
+            session.parms?.forEach { (key, value) ->
+                if (value != null) {
+                    result[key] = value
+                }
+            }
+
+            if (postData.isNotBlank()) {
+                parseUrlEncodedParams(postData, result)
+            }
+            return result
+        }
+
+        internal fun parseUrlEncodedParams(body: String, result: MutableMap<String, String>) {
+            body.split("&").forEach { pair ->
+                val parts = pair.split("=", limit = 2)
+                if (parts.size == 2) {
+                    try {
+                        val key = URLDecoder.decode(parts[0], "UTF-8")
+                        val value = URLDecoder.decode(parts[1], "UTF-8")
+                        result[key] = value
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
     }
 
     private val ttsClient = MiMoTtsClient()
@@ -61,6 +112,29 @@ class TtsServer(
         return response
     }
 
+    private suspend fun synthesize(config: VoiceConfig, text: String, speed: Int): ByteArray {
+        val voiceSample = if (config.model == TtsModels.VOICE_CLONE) {
+            ConfigManager.loadVoiceSample(context)
+        } else {
+            null
+        }
+        return ttsClient.synthesize(
+            apiKey = config.mimoApiKey,
+            text = text,
+            voice = config.voice,
+            model = config.model,
+            userMessage = config.userMessage,
+            dialect = config.dialect,
+            styleTag = config.styleTag,
+            speed = speed,
+            apiUrl = config.apiUrl,
+            stream = config.stream,
+            optimizeTextPreview = config.optimizeTextPreview,
+            singingMode = config.singingMode,
+            voiceSample = voiceSample
+        )
+    }
+
     private fun handleReaderTtsStream(session: IHTTPSession): Response {
         val config = configProvider()
 
@@ -72,10 +146,9 @@ class TtsServer(
             )
         }
 
-        val params = parseQueryParams(session)
+        val params = parseAllParams(session)
         val text = params["text"] ?: params["speakText"] ?: ""
-        val speedStr = params["speed"] ?: params["speakSpeed"] ?: "5"
-        val speed = speedStr.toDoubleOrNull()?.toInt() ?: 5
+        val speed = legadoSpeedToInternal((params["speed"] ?: params["speakSpeed"])?.toDoubleOrNull())
 
         if (text.isBlank()) {
             return newFixedLengthResponse(
@@ -88,18 +161,7 @@ class TtsServer(
         Log.i(TAG, "Reader TTS: text='${text.take(50)}...', speed=$speed, voice=${config.voice}")
 
         return try {
-            val audioData = runBlocking {
-                ttsClient.synthesize(
-                    apiKey = config.mimoApiKey,
-                    text = text,
-                    voice = config.voice,
-                    model = config.model,
-                    userMessage = config.userMessage,
-                    dialect = config.dialect,
-                    styleTag = config.styleTag,
-                    speed = speed
-                )
-            }
+            val audioData = runBlocking { synthesize(config, text, speed) }
 
             val wavData = AudioUtils.validateAndFixWav(audioData)
 
@@ -148,18 +210,7 @@ class TtsServer(
         Log.i(TAG, "TTS request: text='${text.take(50)}...', speed=$speed, voice=${config.voice}")
 
         return try {
-            val audioData = runBlocking {
-                ttsClient.synthesize(
-                    apiKey = config.mimoApiKey,
-                    text = text,
-                    voice = config.voice,
-                    model = config.model,
-                    userMessage = config.userMessage,
-                    dialect = config.dialect,
-                    styleTag = config.styleTag,
-                    speed = speed
-                )
-            }
+            val audioData = runBlocking { synthesize(config, text, speed) }
 
             val wavData = AudioUtils.validateAndFixWav(audioData)
 
@@ -207,18 +258,7 @@ class TtsServer(
         }
 
         return try {
-            val audioData = runBlocking {
-                ttsClient.synthesize(
-                    apiKey = config.mimoApiKey,
-                    text = testText,
-                    voice = config.voice,
-                    model = config.model,
-                    userMessage = config.userMessage,
-                    dialect = config.dialect,
-                    styleTag = config.styleTag,
-                    speed = 5
-                )
-            }
+            val audioData = runBlocking { synthesize(config, testText, 5) }
             val wavData = AudioUtils.validateAndFixWav(audioData)
             newFixedLengthResponse(
                 Response.Status.OK,
@@ -227,19 +267,25 @@ class TtsServer(
                 wavData.size.toLong()
             )
         } catch (e: Exception) {
-            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json", """{"error":"${e.message?.replace("\"", "\\\"")}"}""")
+            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json", gson.toJson(mapOf("error" to (e.message ?: "Unknown error"))))
         }
     }
 
     private fun serveStatus(): Response {
         val config = configProvider()
-        val statusJson = """{"running":true,"port":${config.serverPort},"voice":"${config.voice}","model":"${config.model}"}"""
-        return newFixedLengthResponse(Response.Status.OK, "application/json", statusJson)
+        val status = mapOf(
+            "running" to true,
+            "port" to config.serverPort,
+            "voice" to config.voice,
+            "model" to config.model
+        )
+        return newFixedLengthResponse(Response.Status.OK, "application/json", gson.toJson(status))
     }
 
     private fun serveConfig(): Response {
         val config = configProvider()
-        val json = gson.toJson(config)
+        // 不向 HTTP 接口暴露 API Key（UI 走 JavascriptInterface）
+        val json = gson.toJson(config.copy(mimoApiKey = ""))
         return newFixedLengthResponse(Response.Status.OK, "application/json", json)
     }
 
@@ -300,11 +346,7 @@ class TtsServer(
 
     private fun serveStaticAsset(assetPath: String, mimeType: String): Response {
         return try {
-            val inputStream: InputStream = context.assets.open(assetPath)
-                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "File not found: $assetPath")
-
-            val bytes = inputStream.readBytes()
-            inputStream.close()
+            val bytes = context.assets.open(assetPath).use { it.readBytes() }
             newFixedLengthResponse(Response.Status.OK, mimeType, ByteArrayInputStream(bytes), bytes.size.toLong())
         } catch (e: Exception) {
             Log.w(TAG, "Static file not found: $assetPath")
@@ -320,43 +362,5 @@ class TtsServer(
             }
         }
         return result
-    }
-
-    private fun parseAllParams(session: IHTTPSession): Map<String, String> {
-        val result = mutableMapOf<String, String>()
-
-        session.parms?.forEach { (key, value) ->
-            if (value != null) {
-                result[key] = value
-            }
-        }
-
-        if (session.method == Method.POST) {
-            try {
-                val files = HashMap<String, String>()
-                session.parseBody(files)
-                val body = files["postData"] ?: ""
-                if (body.isNotBlank()) {
-                    parseUrlEncodedParams(body, result)
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        return result
-    }
-
-    private fun parseUrlEncodedParams(body: String, result: MutableMap<String, String>) {
-        body.split("&").forEach { pair ->
-            val parts = pair.split("=", limit = 2)
-            if (parts.size == 2) {
-                try {
-                    val key = URLDecoder.decode(parts[0], "UTF-8")
-                    val value = URLDecoder.decode(parts[1], "UTF-8")
-                    result[key] = value
-                } catch (_: Exception) {
-                }
-            }
-        }
     }
 }

@@ -12,11 +12,13 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.gson.Gson
+import com.mimo.ttsreader.model.TtsModels
 import com.mimo.ttsreader.model.VoiceConfig
 import com.mimo.ttsreader.model.VoiceRegistry
 import com.mimo.ttsreader.service.TtsService
@@ -26,7 +28,28 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private var webView: WebView? = null
-    private var logUpdateJob: kotlinx.coroutines.Job? = null
+
+    private val voiceSamplePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                ConfigManager.saveVoiceSample(this@MainActivity, uri)
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, e.message ?: "选择音频样本失败", Toast.LENGTH_LONG).show()
+                }
+            }
+            runOnUiThread { notifyVoiceSampleChanged() }
+        }
+    }
+
+    private fun notifyVoiceSampleChanged() {
+        val json = Gson().toJson(ConfigManager.getVoiceSampleInfo(this))
+        webView?.evaluateJavascript(
+            "if(typeof onVoiceSampleChanged==='function'){onVoiceSampleChanged($json);}",
+            null
+        )
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,7 +64,12 @@ class MainActivity : AppCompatActivity() {
             settings.allowContentAccess = true
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             settings.mediaPlaybackRequiresUserGesture = false
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest): Boolean {
+                    // 只允许加载本地页面，防止外部网页拿到 Android JS 接口
+                    return !request.url.toString().startsWith("file:///android_asset/")
+                }
+            }
             webChromeClient = WebChromeClient()
             addJavascriptInterface(WebAppInterface(), "Android")
         }
@@ -105,7 +133,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        logUpdateJob?.cancel()
         webView?.destroy()
         webView = null
         super.onDestroy()
@@ -143,15 +170,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun saveConfig(json: String) {
-            try {
+        fun saveConfig(json: String): Boolean {
+            return try {
                 val config = Gson().fromJson(json, VoiceConfig::class.java)
                 ConfigManager.saveConfig(this@MainActivity, config)
+                true
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(this@MainActivity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
+                false
             }
+        }
+
+        @JavascriptInterface
+        fun clearLogs() {
+            TtsService.clearLogs()
+        }
+
+        @JavascriptInterface
+        fun getVoiceSampleInfo(): String {
+            return Gson().toJson(ConfigManager.getVoiceSampleInfo(this@MainActivity))
+        }
+
+        @JavascriptInterface
+        fun pickVoiceSample() {
+            runOnUiThread {
+                voiceSamplePicker.launch(
+                    arrayOf("audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/*")
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun clearVoiceSample(): String {
+            ConfigManager.clearVoiceSample(this@MainActivity)
+            return Gson().toJson(ConfigManager.getVoiceSampleInfo(this@MainActivity))
         }
 
         @JavascriptInterface
@@ -244,7 +298,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun testTts(text: String) {
+        fun testTts(text: String, configJson: String) {
             if (!TtsService.isRunning.value) {
                 runOnUiThread {
                     Toast.makeText(this@MainActivity, "请先启动服务", Toast.LENGTH_SHORT).show()
@@ -252,7 +306,11 @@ class MainActivity : AppCompatActivity() {
                 return
             }
 
-            val config = ConfigManager.getConfig(this@MainActivity)
+            val config = try {
+                Gson().fromJson(configJson, VoiceConfig::class.java)
+            } catch (_: Exception) {
+                null
+            } ?: ConfigManager.getConfig(this@MainActivity)
             if (config.mimoApiKey.isBlank()) {
                 runOnUiThread {
                     Toast.makeText(this@MainActivity, "请先配置 API Key", Toast.LENGTH_SHORT).show()
@@ -271,24 +329,34 @@ class MainActivity : AppCompatActivity() {
                         userMessage = config.userMessage,
                         dialect = config.dialect,
                         styleTag = config.styleTag,
-                        speed = 5
+                        speed = 5,
+                        apiUrl = config.apiUrl,
+                        stream = config.stream,
+                        optimizeTextPreview = config.optimizeTextPreview,
+                        singingMode = config.singingMode,
+                        voiceSample = if (config.model == TtsModels.VOICE_CLONE) {
+                            ConfigManager.loadVoiceSample(this@MainActivity)
+                        } else {
+                            null
+                        }
                     )
                     val wavData = com.mimo.ttsreader.util.AudioUtils.validateAndFixWav(audioData)
 
+                    cacheDir.listFiles { f -> f.name.startsWith("tts_test_") }?.forEach { it.delete() }
                     val file = java.io.File.createTempFile("tts_test_", ".wav", cacheDir)
                     file.writeBytes(wavData)
-                    file.deleteOnExit()
 
                     runOnUiThread {
                         webView?.evaluateJavascript(
-                            "if(typeof onTestResult==='function'){onTestResult('file://${file.absolutePath}');}",
+                            "if(typeof onTestResult==='function'){onTestResult(${Gson().toJson("file://${file.absolutePath}")});}",
                             null
                         )
                     }
                 } catch (e: Exception) {
+                    val message = e.message ?: "未知错误"
                     runOnUiThread {
                         webView?.evaluateJavascript(
-                            "if(typeof onTestError==='function'){onTestError('${e.message?.replace("'", "\\'")}');}",
+                            "if(typeof onTestError==='function'){onTestError(${Gson().toJson(message)});}",
                             null
                         )
                     }

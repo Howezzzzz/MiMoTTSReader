@@ -1,5 +1,13 @@
 package com.mimo.ttsreader.model
 
+import com.google.gson.annotations.SerializedName
+
+object TtsModels {
+    const val PRESET = "mimo-v2.5-tts"
+    const val VOICE_DESIGN = "mimo-v2.5-tts-voicedesign"
+    const val VOICE_CLONE = "mimo-v2.5-tts-voiceclone"
+}
+
 data class MiMoTtsRequest(
     val model: String,
     val messages: List<Message>,
@@ -14,7 +22,8 @@ data class Message(
 
 data class AudioConfig(
     val format: String,
-    val voice: String
+    val voice: String? = null,
+    @SerializedName("optimize_text_preview") val optimizeTextPreview: Boolean? = null
 )
 
 data class MiMoTtsResponse(

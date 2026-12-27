@@ -9,10 +9,8 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.mimo.ttsreader.MainActivity
-import com.mimo.ttsreader.model.VoiceConfig
 import com.mimo.ttsreader.server.TtsServer
 import com.mimo.ttsreader.util.ConfigManager
-import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -40,16 +38,18 @@ class TtsService : Service() {
             _logs.value = current
         }
 
+        fun clearLogs() {
+            _logs.value = emptyList()
+        }
+
         private fun Long.formatTime(): String {
             val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
             return sdf.format(java.util.Date(this))
         }
     }
 
-    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var server: TtsServer? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var currentConfig: VoiceConfig? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -79,47 +79,45 @@ class TtsService : Service() {
 
     override fun onDestroy() {
         stopServer()
-        serviceScope.cancel()
         super.onDestroy()
         addLog("Service destroyed")
     }
 
     private fun startServer() {
-        if (server != null && _isRunning.value) {
+        val config = ConfigManager.getConfig(this)
+        val port = config.serverPort
+
+        // startForegroundService 要求 5 秒内 startForeground；即便服务已在运行也刷新一次通知
+        showNotification(port)
+
+        if (server != null) {
             addLog("Server already running")
             return
         }
 
-        currentConfig = ConfigManager.getConfig(this)
-
-        if (currentConfig?.mimoApiKey.isNullOrBlank()) {
+        if (config.mimoApiKey.isBlank()) {
             addLog("Warning: API Key not configured")
         }
 
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                val port = currentConfig?.serverPort ?: 9966
-                server = TtsServer(
-                    context = this@TtsService,
-                    configProvider = { ConfigManager.getConfig(this@TtsService) },
-                    port = port
-                )
-                server!!.start()
-
-                _isRunning.value = true
-                addLog("Server started on port $port")
-
-                acquireWakeLock()
-                showNotification(port)
-
-                withContext(Dispatchers.Main) {
-                    addLog("MiMo TTS Reader ready - http://localhost:$port")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to start server", e)
-                addLog("Error starting server: ${e.message}")
-                _isRunning.value = false
-            }
+        try {
+            val newServer = TtsServer(
+                context = this,
+                configProvider = { ConfigManager.getConfig(this) },
+                port = port
+            )
+            newServer.start()
+            server = newServer
+            _isRunning.value = true
+            addLog("Server started on port $port")
+            acquireWakeLock()
+            addLog("MiMo TTS Reader ready - http://localhost:$port")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start server", e)
+            server = null
+            _isRunning.value = false
+            addLog("Error starting server: ${e.message}")
+            stopForeground(true)
+            stopSelf()
         }
     }
 
@@ -133,6 +131,7 @@ class TtsService : Service() {
 
         releaseWakeLock()
         _isRunning.value = false
+        stopForeground(true)
         addLog("Server stopped")
     }
 

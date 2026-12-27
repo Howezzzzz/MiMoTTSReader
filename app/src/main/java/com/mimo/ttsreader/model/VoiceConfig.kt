@@ -11,5 +11,13 @@ data class VoiceConfig(
     val audioFormat: String = "wav",
     val serverPort: Int = 9966,
     val autoStart: Boolean = false,
-    val styleTag: String = ""
-)
+    val styleTag: String = "",
+    val apiUrl: String? = null,
+    val stream: Boolean = false,
+    val optimizeTextPreview: Boolean = false,
+    val singingMode: Boolean = false
+) {
+    companion object {
+        const val DEFAULT_API_URL = "https://api.xiaomimimo.com/v1/chat/completions"
+    }
+}

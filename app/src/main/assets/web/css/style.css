@@ -204,6 +204,7 @@ body {
 }
 
 .form-group input[type="text"],
+.form-group input[type="url"],
 .form-group input[type="password"],
 .form-group input[type="number"],
 .form-group select,
@@ -237,6 +238,25 @@ body {
 .form-group textarea {
     resize: vertical;
     min-height: 60px;
+}
+
+.voice-sample-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.voice-sample-row .btn {
+    flex: none;
+    padding: 8px 12px;
+}
+
+#voiceSampleInfo {
+    flex: 1 1 120px;
+    margin: 0;
+    word-break: break-all;
 }
 
 .input-with-btn {

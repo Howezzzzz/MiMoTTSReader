@@ -33,6 +33,7 @@ function loadConfig() {
 
 function fillForm(config) {
     document.getElementById('apiKey').value = config.mimoApiKey || '';
+    document.getElementById('apiUrl').value = config.apiUrl || '';
     document.getElementById('voiceSelect').value = config.voice || '冰糖';
     document.getElementById('modelSelect').value = config.model || 'mimo-v2.5-tts';
     document.getElementById('dialectSelect').value = config.dialect || '';
@@ -40,6 +41,76 @@ function fillForm(config) {
     document.getElementById('userMessage').value = config.userMessage || '';
     document.getElementById('serverPort').value = config.serverPort || 9966;
     document.getElementById('autoStart').checked = config.autoStart || false;
+    document.getElementById('streamMode').checked = !!config.stream;
+    document.getElementById('optimizeTextPreview').checked = !!config.optimizeTextPreview;
+    document.getElementById('singingMode').checked = !!config.singingMode;
+    onModelChange();
+}
+
+function onModelChange() {
+    var model = document.getElementById('modelSelect').value;
+    var voiceSelect = document.getElementById('voiceSelect');
+    var userMessage = document.getElementById('userMessage');
+    var hint = document.getElementById('userMessageHint');
+    var cloneGroup = document.getElementById('voiceCloneGroup');
+    var optimizeGroup = document.getElementById('optimizePreviewGroup');
+    var singingGroup = document.getElementById('singingGroup');
+    var directorBtn = document.getElementById('directorTemplateBtn');
+
+    voiceSelect.disabled = model !== 'mimo-v2.5-tts';
+    cloneGroup.style.display = model === 'mimo-v2.5-tts-voiceclone' ? 'block' : 'none';
+    optimizeGroup.style.display = model === 'mimo-v2.5-tts-voicedesign' ? 'block' : 'none';
+    singingGroup.style.display = model === 'mimo-v2.5-tts' ? 'block' : 'none';
+    directorBtn.style.display = model === 'mimo-v2.5-tts-voicedesign' ? 'none' : 'block';
+    if (model !== 'mimo-v2.5-tts') document.getElementById('singingMode').checked = false;
+    if (model !== 'mimo-v2.5-tts-voicedesign') document.getElementById('optimizeTextPreview').checked = false;
+
+    if (model === 'mimo-v2.5-tts-voicedesign') {
+        userMessage.placeholder = '描述你想要的音色，如: 年轻男性，磁性嗓音，语速平稳';
+        hint.textContent = '音色设计模型：这里填写音色描述，留空则使用默认女声描述；不需要选择预置音色';
+    } else if (model === 'mimo-v2.5-tts-voiceclone') {
+        userMessage.placeholder = '可选：用自然语言描述朗读风格';
+        hint.textContent = '音色复刻模型：朗读风格指令可选；音色来自上方音频样本';
+        renderVoiceSample(JSON.parse(Android.getVoiceSampleInfo() || 'null'));
+    } else {
+        userMessage.placeholder = '如: 用温柔的语气朗读，语速稍慢；也可用导演模式模板';
+        hint.textContent = '自然语言控制语音风格，留空则使用默认风格';
+    }
+}
+
+function renderVoiceSample(info) {
+    var el = document.getElementById('voiceSampleInfo');
+    if (!info || !info.name) {
+        el.textContent = '未选择样本';
+        return;
+    }
+    var mb = (info.sizeBytes / 1024 / 1024).toFixed(2);
+    el.textContent = info.name + '（' + mb + ' MB，' + info.mime + '）';
+}
+
+function pickVoiceSample() {
+    Android.pickVoiceSample();
+}
+
+function clearVoiceSample() {
+    var info = JSON.parse(Android.clearVoiceSample() || 'null');
+    renderVoiceSample(info);
+    Android.showToast('已清除音色样本');
+}
+
+function onVoiceSampleChanged(info) {
+    renderVoiceSample(info);
+    if (info && info.name) {
+        Android.showToast('已选择音色样本');
+    } else {
+        Android.showToast('未选择音色样本');
+    }
+}
+
+function fillDirectorTemplate() {
+    document.getElementById('userMessage').value =
+        '角色：\n场景：\n指导：\n- 语速与顿挫：\n- 气息与实声：\n- 咬字与情绪：';
+    Android.showToast('已填入导演模式模板，请补充内容');
 }
 
 function loadVoices() {
@@ -64,6 +135,7 @@ function loadVoices() {
 function collectConfig() {
     return {
         mimoApiKey: document.getElementById('apiKey').value.trim(),
+        apiUrl: document.getElementById('apiUrl').value.trim(),
         voice: document.getElementById('voiceSelect').value,
         model: document.getElementById('modelSelect').value,
         dialect: document.getElementById('dialectSelect').value,
@@ -71,6 +143,9 @@ function collectConfig() {
         userMessage: document.getElementById('userMessage').value.trim(),
         serverPort: parseInt(document.getElementById('serverPort').value) || 9966,
         autoStart: document.getElementById('autoStart').checked,
+        stream: document.getElementById('streamMode').checked,
+        optimizeTextPreview: document.getElementById('optimizeTextPreview').checked,
+        singingMode: document.getElementById('singingMode').checked,
         speed: currentConfig ? currentConfig.speed : 5,
         volume: currentConfig ? currentConfig.volume : 5,
         audioFormat: currentConfig ? currentConfig.audioFormat : 'wav'
@@ -80,28 +155,29 @@ function collectConfig() {
 function saveConfig() {
     try {
         var config = collectConfig();
-        Android.saveConfig(JSON.stringify(config));
+        if (Android.saveConfig(JSON.stringify(config)) === false) return false;
         currentConfig = config;
         updateLegadoRule();
         Android.showToast('配置已保存');
+        return true;
     } catch (e) {
         Android.showToast('保存失败: ' + e.message);
+        return false;
     }
 }
 
 function startService() {
-    saveConfig();
+    if (!saveConfig()) return;
+    // 状态由 TtsService.isRunning 回调更新，避免启动失败时界面误显示为运行中
     Android.startService();
-    updateServiceUI(true);
 }
 
 function stopService() {
     Android.stopService();
-    updateServiceUI(false);
 }
 
 function restartService() {
-    saveConfig();
+    if (!saveConfig()) return;
     Android.restartService();
 }
 
@@ -191,7 +267,7 @@ function testTts() {
     btn.disabled = true;
     btn.textContent = '合成中...';
 
-    Android.testTts(text);
+    Android.testTts(text, JSON.stringify(config));
 }
 
 function onTestResult(fileUrl) {
@@ -257,6 +333,7 @@ function onLogsUpdate(logsJson) {
 }
 
 function clearLogs() {
+    Android.clearLogs();
     document.getElementById('logContainer').innerHTML = '<div class="log-empty">暂无日志</div>';
 }
 
